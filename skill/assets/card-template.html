@@ -1,0 +1,1538 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{CARD_TITLE}} - 2.5D Collectible Card</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=DotGothic16&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Noto+Sans+SC:wght@400;500;700&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --card-rx: 0deg;
+      --card-ry: 0deg;
+      --pointer-x: 50%;
+      --pointer-y: 50%;
+      --bg-x: 50%;
+      --bg-y: 50%;
+      --parallax-x: 0px;
+      --parallax-y: 0px;
+      --depth-scale: 1;
+      --lenticular-opacity: 0.38;
+      --holo-opacity: 0.72;
+      --glare-opacity: 0.45;
+      --card-radius: 22px;
+      --photo-zoom: 1.06;
+      --photo-offset-y: 0%;
+      --font-card-title: 'Silkscreen', 'DotGothic16', 'Noto Sans SC', monospace;
+      --font-card-sub: 'Inter', 'Noto Sans SC', sans-serif;
+      --font-card-mono: 'JetBrains Mono', monospace;
+      --aura-color-a: rgba(251, 146, 60, 0.34);
+      --aura-color-b: rgba(244, 63, 94, 0.24);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background: radial-gradient(circle at 20% 15%, #111b36 0%, #070b14 55%, #04060b 100%);
+      color: #eef2ff;
+      font-family: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+      overflow-x: hidden;
+    }
+
+    #starfield-bg {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .app-shell { position: relative; z-index: 1; }
+
+    .card-stage {
+      perspective: 1200px;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .card-flipper {
+      position: relative;
+      width: clamp(272px, 34vw, 376px);
+      aspect-ratio: 3 / 4;
+      transform-style: preserve-3d;
+      transition: transform 0.78s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .card-flipper.is-flipped { transform: rotateY(180deg); }
+
+    .card-tilt-wrapper {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      transform-style: preserve-3d;
+      transform: rotateX(var(--card-rx)) rotateY(var(--card-ry));
+      will-change: transform;
+    }
+
+    .card-face {
+      position: absolute;
+      inset: 0;
+      border-radius: var(--card-radius);
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      transform-style: preserve-3d;
+    }
+
+    .card-front {
+      transform: translateZ(4px);
+      background: #0b1020;
+      box-shadow:
+        calc(var(--parallax-x) * -1.4) calc(var(--parallax-y) * -1.4 + 28px) 60px -12px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(255, 255, 255, 0.18);
+      opacity: 1;
+      transition: opacity 0.18s ease 0.18s;
+    }
+
+    .card-back {
+      transform: rotateY(180deg) translateZ(4px);
+      background: radial-gradient(circle at 25% 20%, #1c2442 0%, #0d1326 55%, #070a14 100%);
+      box-shadow:
+        calc(var(--parallax-x) * 1.4) calc(var(--parallax-y) * -1.4 + 28px) 60px -12px rgba(0, 0, 0, 0.85),
+        0 0 0 1px rgba(255, 255, 255, 0.18);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+
+    .card-flipper.is-flipped .card-front {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+
+    .card-flipper.is-flipped .card-back {
+      opacity: 1;
+      pointer-events: auto;
+      transition: opacity 0.18s ease 0.18s;
+    }
+
+    .card-clip {
+      position: absolute;
+      inset: 0;
+      border-radius: var(--card-radius);
+      overflow: hidden;
+      isolation: isolate;
+      transform: translateZ(0);
+    }
+
+    /* Artwork layer with 2.5D parallax + zoom/framing */
+    .card-art-layer {
+      position: absolute;
+      inset: -16px;
+      transform: translate3d(
+        calc(var(--parallax-x) * -0.95 * var(--depth-scale)),
+        calc(var(--parallax-y) * -0.95 * var(--depth-scale) + var(--photo-offset-y)),
+        0
+      ) scale(var(--photo-zoom));
+      will-change: transform;
+      transition: filter 0.25s ease;
+    }
+
+    .card-art-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      pointer-events: none;
+      transition: filter 0.25s ease;
+    }
+
+    /* Real Photo Stylization Filters */
+    .card-art-img.filter-none { filter: none; }
+    .card-art-img.filter-cyber { filter: contrast(1.18) saturate(1.32) brightness(0.9) hue-rotate(-10deg); }
+    .card-art-img.filter-film { filter: contrast(1.1) saturate(0.92) sepia(0.26) brightness(0.96); }
+    .card-art-img.filter-moody { filter: contrast(1.22) saturate(1.12) brightness(0.8); }
+    .card-art-img.filter-comic { filter: contrast(1.38) saturate(1.52) brightness(1.02); }
+
+    /* Matching color-grade tint overlay for real photos */
+    .card-photo-grade {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      transition: background 0.25s ease, opacity 0.25s ease;
+      opacity: 0;
+    }
+
+    .card-photo-grade.grade-cyber {
+      opacity: 1;
+      background: linear-gradient(145deg, rgba(56, 189, 248, 0.24) 0%, rgba(168, 85, 247, 0.22) 55%, rgba(15, 23, 42, 0.35) 100%);
+      mix-blend-mode: soft-light;
+    }
+
+    .card-photo-grade.grade-film {
+      opacity: 1;
+      background: radial-gradient(circle at 50% 42%, rgba(251, 191, 36, 0.14) 0%, rgba(120, 53, 15, 0.28) 72%, rgba(15, 10, 8, 0.55) 100%);
+      mix-blend-mode: multiply;
+    }
+
+    .card-photo-grade.grade-moody {
+      opacity: 1;
+      background: radial-gradient(circle at 50% 35%, rgba(251, 146, 60, 0.16) 0%, rgba(15, 23, 42, 0.52) 78%, rgba(2, 6, 23, 0.78) 100%);
+      mix-blend-mode: multiply;
+    }
+
+    .card-photo-grade.grade-comic {
+      opacity: 0.85;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+      background-size: 6px 6px;
+      mix-blend-mode: overlay;
+    }
+
+    .card-vignette {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(6, 10, 22, 0.24) 0%,
+        rgba(6, 10, 22, 0.0) 32%,
+        rgba(6, 10, 22, 0.2) 60%,
+        rgba(5, 8, 18, 0.88) 100%
+      );
+      pointer-events: none;
+    }
+
+    .card-lenticular {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: var(--lenticular-opacity);
+      background-image:
+        repeating-linear-gradient(
+          0deg,
+          rgba(255, 255, 255, 0.22) 0px,
+          rgba(255, 255, 255, 0.22) 1px,
+          rgba(0, 0, 0, 0.24) 1px,
+          rgba(0, 0, 0, 0.24) 3px
+        );
+      background-position: 0 calc(var(--pointer-y) * 0.18);
+      mix-blend-mode: overlay;
+    }
+
+    .card-holo {
+      position: absolute;
+      inset: 0;
+      border-radius: var(--card-radius);
+      pointer-events: none;
+      opacity: var(--holo-opacity);
+      mix-blend-mode: screen;
+      transition: opacity 0.2s ease;
+    }
+
+    .card-holo.style-holo {
+      background-image:
+        linear-gradient(
+          115deg,
+          transparent 16%,
+          rgba(244, 114, 182, 0.36) 31%,
+          rgba(253, 224, 71, 0.4) 43%,
+          rgba(52, 211, 153, 0.38) 55%,
+          rgba(56, 189, 248, 0.4) 67%,
+          rgba(192, 132, 252, 0.36) 79%,
+          transparent 92%
+        );
+      background-size: 260% 260%;
+      background-position: var(--bg-x) var(--bg-y);
+    }
+
+    .card-holo.style-aurora {
+      background-image:
+        linear-gradient(
+          125deg,
+          transparent 18%,
+          rgba(56, 189, 248, 0.42) 36%,
+          rgba(167, 243, 208, 0.42) 50%,
+          rgba(129, 140, 248, 0.42) 66%,
+          transparent 85%
+        );
+      background-size: 260% 260%;
+      background-position: var(--bg-x) var(--bg-y);
+    }
+
+    .card-holo.style-gold {
+      background-image:
+        linear-gradient(
+          120deg,
+          transparent 18%,
+          rgba(251, 146, 60, 0.36) 36%,
+          rgba(254, 240, 138, 0.48) 50%,
+          rgba(244, 63, 94, 0.32) 66%,
+          transparent 84%
+        );
+      background-size: 260% 260%;
+      background-position: var(--bg-x) var(--bg-y);
+    }
+
+    .card-holo.style-subtle {
+      background-image:
+        linear-gradient(
+          115deg,
+          transparent 28%,
+          rgba(255, 255, 255, 0.32) 48%,
+          rgba(186, 230, 253, 0.26) 54%,
+          transparent 72%
+        );
+      background-size: 260% 260%;
+      background-position: var(--bg-x) var(--bg-y);
+    }
+
+    .card-glare {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: var(--glare-opacity);
+      background: radial-gradient(
+        circle at var(--pointer-x) var(--pointer-y),
+        rgba(255, 255, 255, 0.55) 0%,
+        rgba(255, 255, 255, 0.16) 24%,
+        rgba(255, 255, 255, 0) 62%
+      );
+      mix-blend-mode: soft-light;
+    }
+
+    .card-rim {
+      position: absolute;
+      inset: 0;
+      border-radius: var(--card-radius);
+      pointer-events: none;
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      box-shadow:
+        inset 0 0 0 1px rgba(253, 224, 71, 0.2),
+        inset 0 1px 0 rgba(255, 255, 255, 0.34);
+    }
+
+    #card-particles {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border-radius: var(--card-radius);
+      pointer-events: none;
+      transform: translateZ(calc(26px * var(--depth-scale)));
+    }
+
+    .card-hud-layer {
+      position: absolute;
+      inset: 0;
+      padding: 20px 22px 18px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      pointer-events: none;
+      transform: translateZ(calc(42px * var(--depth-scale)));
+      transform-style: preserve-3d;
+    }
+
+    /* Subtle Ambient Aura Behind Card */
+    .card-aura {
+      position: absolute;
+      inset: 14px;
+      border-radius: 36px;
+      background: radial-gradient(circle at var(--pointer-x) var(--pointer-y), var(--aura-color-a) 0%, var(--aura-color-b) 48%, transparent 76%);
+      filter: blur(34px);
+      opacity: 0.78;
+      transform: translate3d(calc(var(--parallax-x) * 0.6), calc(var(--parallax-y) * 0.6), -20px) scale(1.06);
+      pointer-events: none;
+      transition: background 0.4s ease;
+      animation: auraBreath 5.5s ease-in-out infinite alternate;
+    }
+
+    @keyframes auraBreath {
+      0% { opacity: 0.62; }
+      100% { opacity: 0.88; }
+    }
+
+    /* Retro Pixel-Art Stepped Extrusion + Metallic Shimmer Title */
+    .card-title-text {
+      font-family: var(--font-card-title);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      line-height: 1.18;
+      -webkit-font-smoothing: none;
+      background: linear-gradient(
+        180deg,
+        #ffffff 0%,
+        #fffbeb 42%,
+        #fde68a 62%,
+        #f59e0b 100%
+      );
+      background-size: 100% 180%;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter:
+        drop-shadow(1px 1px 0px #312e81)
+        drop-shadow(2px 2px 0px #1e1b4b)
+        drop-shadow(3px 3px 0px rgba(0, 0, 0, 0.92));
+      animation: titleShimmer 5.5s ease-in-out infinite;
+    }
+
+    @keyframes titleShimmer {
+      0%, 100% { background-position: 100% 50%; }
+      50% { background-position: 0% 50%; }
+    }
+
+    .card-sub-text {
+      font-family: var(--font-card-sub);
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.88);
+    }
+
+    .card-mono-meta {
+      font-family: var(--font-card-mono);
+    }
+
+    /* Subtle Glint Sweep on Rarity Badge */
+    .rarity-glint {
+      position: relative;
+      overflow: hidden;
+    }
+    .rarity-glint::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      transform: translateX(-140%) skewX(-22deg);
+      background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.45) 50%, transparent 100%);
+      animation: badgeSweep 4.8s ease-in-out infinite;
+    }
+    @keyframes badgeSweep {
+      0%, 62% { transform: translateX(-140%) skewX(-22deg); }
+      100% { transform: translateX(180%) skewX(-22deg); }
+    }
+
+    /* ========================
+       CARD BACK ARTISTIC DESIGN
+       ======================== */
+    .back-microgrid {
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+      background-size: 16px 16px;
+      pointer-events: none;
+    }
+
+    .back-watermark-field {
+      position: absolute;
+      inset: -38%;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      transform: rotate(-22deg) translate3d(
+        calc(var(--parallax-x) * 0.55 * var(--depth-scale)),
+        calc(var(--parallax-y) * -0.55 * var(--depth-scale)),
+        0
+      );
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .back-wm-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 18px;
+      white-space: nowrap;
+      font-family: 'Archivo Black', 'Impact', 'Arial Black', sans-serif;
+      font-size: 76px;
+      line-height: 0.88;
+      letter-spacing: -0.04em;
+      font-style: italic;
+    }
+
+    .back-wm-row:nth-child(even) {
+      transform: translateX(-44px);
+    }
+
+    .back-wm-solid {
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(251, 191, 36, 0.04) 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .back-wm-outline {
+      color: transparent;
+      -webkit-text-stroke: 1.5px rgba(253, 224, 71, 0.16);
+    }
+
+    .back-corner {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-color: rgba(253, 224, 71, 0.42);
+      pointer-events: none;
+    }
+    .back-corner.tl { top: 14px; left: 14px; border-top: 2px solid; border-left: 2px solid; border-top-left-radius: 6px; }
+    .back-corner.tr { top: 14px; right: 14px; border-top: 2px solid; border-right: 2px solid; border-top-right-radius: 6px; }
+    .back-corner.bl { bottom: 14px; left: 14px; border-bottom: 2px solid; border-left: 2px solid; border-bottom-left-radius: 6px; }
+    .back-corner.br { bottom: 14px; right: 14px; border-bottom: 2px solid; border-right: 2px solid; border-bottom-right-radius: 6px; }
+
+    .back-content-layer {
+      position: absolute;
+      inset: 0;
+      padding: 24px 24px 20px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transform: translateZ(calc(28px * var(--depth-scale)));
+      pointer-events: none;
+    }
+
+    .back-plaque {
+      background: rgba(8, 13, 28, 0.56);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    @keyframes slowSpin {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .seal-spin {
+      animation: slowSpin 18s linear infinite;
+    }
+
+    .barcode-bars {
+      display: flex;
+      align-items: stretch;
+      gap: 2px;
+      height: 20px;
+      opacity: 0.7;
+    }
+    .barcode-bars span {
+      display: block;
+      background: linear-gradient(180deg, rgba(255,255,255,0.85), rgba(253,224,71,0.55));
+      border-radius: 1px;
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.22);
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #f8fafc;
+      border: 2px solid #38bdf8;
+      box-shadow: 0 2px 8px rgba(56, 189, 248, 0.5);
+      cursor: pointer;
+    }
+
+    .glass-panel {
+      background: rgba(13, 19, 34, 0.74);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    .toast-banner { transition: opacity 0.25s ease, transform 0.25s ease; }
+  </style>
+</head>
+<body class="antialiased selection:bg-sky-400/30 selection:text-sky-100">
+  <canvas id="starfield-bg"></canvas>
+
+  <div class="app-shell min-h-screen flex flex-col">
+    <header class="w-full max-w-6xl mx-auto px-4 sm:px-6 pt-5 pb-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-sky-400 via-indigo-400 to-amber-300 flex items-center justify-center shadow-lg shadow-sky-500/20 shrink-0">
+          <i data-lucide="sparkles" class="w-4 h-4 text-slate-950"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="text-sm sm:text-base font-bold tracking-wide text-white truncate">{{CARD_SERIES}}</div>
+          <div class="text-[11px] text-slate-400 truncate">2.5D 光栅镭射收藏卡工坊</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="angle-readout" class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-mono bg-white/5 border border-white/10 text-slate-300">
+          X 0.0° · Y 0.0°
+        </span>
+        <button id="btn-reset-all" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium bg-white/5 text-slate-200 border border-white/10 hover:bg-white/10 active:scale-[0.98] transition" title="恢复默认封面、文案和所有特效参数">
+          <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+          <span>全部重置</span>
+        </button>
+        <button id="btn-export-png" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-950 hover:bg-sky-100 active:scale-[0.98] transition shadow-lg shadow-white/10">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          <span>导出海报</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+      <!-- Left: Interactive 2.5D Stage -->
+      <section class="lg:col-span-7 flex flex-col items-center justify-center py-3 sm:py-6">
+        <div class="w-full flex flex-col items-center">
+          <div id="card-stage" class="card-stage relative py-4 px-4 cursor-grab active:cursor-grabbing">
+            <div class="card-aura" aria-hidden="true"></div>
+            <div id="card-flipper" class="card-flipper">
+              <div id="card-tilt" class="card-tilt-wrapper">
+                <!-- FRONT FACE -->
+                <div class="card-face card-front">
+                  <div class="card-clip">
+                    <div class="card-art-layer">
+                      <img id="card-art-img" class="card-art-img filter-none" src="{{CARD_IMAGE_DATA_URI}}" alt="{{CARD_TITLE}}" />
+                    </div>
+                    <div id="card-photo-grade" class="card-photo-grade"></div>
+                    <div class="card-vignette"></div>
+                    <div id="card-lenticular" class="card-lenticular"></div>
+                    <div id="card-holo" class="card-holo style-{{HOLO_STYLE}}"></div>
+                    <div id="card-glare" class="card-glare"></div>
+                    <div class="card-rim"></div>
+                  </div>
+
+                  <canvas id="card-particles"></canvas>
+
+                  <div class="card-hud-layer">
+                    <div class="flex items-center justify-between gap-2">
+                      <span id="card-rarity-badge" class="rarity-glint card-mono-meta inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold tracking-widest uppercase bg-black/40 backdrop-blur-md border border-amber-200/30 text-amber-200">{{CARD_RARITY}}</span>
+                      <div class="w-8 h-8 rounded-full bg-black/30 backdrop-blur-md border border-white/20 flex items-center justify-center text-white/90">
+                        <span id="card-emblem-icon" class="text-sm leading-none">{{CARD_EMBLEM}}</span>
+                      </div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                      <h1 id="card-title-display" class="card-title-text text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-tight break-words">{{CARD_TITLE}}</h1>
+                      <p id="card-subtitle-display" class="card-sub-text text-xs sm:text-[13px] text-slate-100/90 leading-snug break-words">{{CARD_SUBTITLE}}</p>
+                      <div class="card-mono-meta pt-2 mt-2 border-t border-white/20 flex items-center justify-between text-[10px] tracking-[0.16em] uppercase text-slate-200/85 font-medium">
+                        <span id="card-edition-display">{{CARD_EDITION}}</span>
+                        <span id="card-series-display">{{CARD_SERIES}}</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- BACK FACE (Upgraded with Giant Diagonal Bold 2027 Art Watermark & Collector Details) -->
+                <div class="card-face card-back">
+                  <div class="card-clip">
+                    <div class="back-microgrid"></div>
+
+                    <!-- Diagonal Bold 2027 Art-Font Watermark Field -->
+                    <div class="back-watermark-field" aria-hidden="true">
+                      <div class="back-wm-row">
+                        <span class="back-wm-outline">2027</span>
+                        <span class="back-wm-solid">2027</span>
+                        <span class="back-wm-outline">2027</span>
+                      </div>
+                      <div class="back-wm-row">
+                        <span class="back-wm-solid">2027</span>
+                        <span class="back-wm-outline">2027</span>
+                        <span class="back-wm-solid">2027</span>
+                      </div>
+                      <div class="back-wm-row">
+                        <span class="back-wm-outline">2027</span>
+                        <span class="back-wm-solid">2027</span>
+                        <span class="back-wm-outline">2027</span>
+                      </div>
+                      <div class="back-wm-row">
+                        <span class="back-wm-solid">2027</span>
+                        <span class="back-wm-outline">2027</span>
+                        <span class="back-wm-solid">2027</span>
+                      </div>
+                      <div class="back-wm-row">
+                        <span class="back-wm-outline">2027</span>
+                        <span class="back-wm-solid">2027</span>
+                        <span class="back-wm-outline">2027</span>
+                      </div>
+                      <div class="back-wm-row">
+                        <span class="back-wm-solid">2027</span>
+                        <span class="back-wm-outline">2027</span>
+                        <span class="back-wm-solid">2027</span>
+                      </div>
+                    </div>
+
+                    <div class="card-lenticular" style="opacity: 0.24;"></div>
+                    <div id="card-holo-back" class="card-holo style-{{HOLO_STYLE}}" style="opacity: 0.42;"></div>
+                    <div class="card-glare" style="opacity: 0.35;"></div>
+                    <div class="card-rim"></div>
+
+                    <!-- Metallic Corner Brackets -->
+                    <div class="back-corner tl"></div>
+                    <div class="back-corner tr"></div>
+                    <div class="back-corner bl"></div>
+                    <div class="back-corner br"></div>
+                  </div>
+
+                  <!-- Floating 3D Back Content -->
+                  <div class="back-content-layer">
+                    <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-300 shadow shadow-amber-300/80"></span>
+                        <span class="text-[10px] font-mono tracking-[0.2em] uppercase text-amber-200/90">ARCHIVE 2027</span>
+                      </div>
+                      <span id="back-rarity-display" class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400/15 text-amber-200 border border-amber-300/35">{{CARD_RARITY}}</span>
+                    </div>
+
+                    <!-- Center Frosted Collector Plaque -->
+                    <div class="back-plaque rounded-2xl p-5 my-auto relative overflow-hidden">
+                      <!-- Rotating Holographic Authenticity Seal -->
+                      <div class="absolute -top-3 -right-3 w-16 h-16 opacity-65 pointer-events-none">
+                        <svg viewBox="0 0 100 100" class="w-full h-full seal-spin">
+                          <defs>
+                            <path id="sealCircle" d="M 50,50 m -36,0 a 36,36 0 1,1 72,0 a 36,36 0 1,1 -72,0" />
+                          </defs>
+                          <text fill="#fde68a" font-size="9.5" font-weight="700" letter-spacing="2.4">
+                            <textPath href="#sealCircle">EDITION 2027 • VERIFIED • HOLO • </textPath>
+                          </text>
+                        </svg>
+                      </div>
+
+                      <div class="flex items-center gap-3 mb-3">
+                        <div class="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-300/25 via-sky-400/20 to-indigo-500/25 border border-white/20 flex items-center justify-center shrink-0">
+                          <span id="back-emblem-icon" class="text-xl leading-none">{{CARD_EMBLEM}}</span>
+                        </div>
+                        <div class="min-w-0">
+                          <div class="text-[10px] font-mono uppercase tracking-[0.18em] text-sky-300/80">ANNUAL CAPSULE</div>
+                          <div id="back-title-display" class="text-lg font-extrabold text-white tracking-wide truncate" style="font-family: var(--font-card-title);">{{CARD_TITLE}}</div>
+                        </div>
+                      </div>
+
+                      <div class="h-px bg-gradient-to-r from-amber-300/40 via-white/15 to-transparent mb-3"></div>
+
+                      <p id="back-wish-display" class="text-xs sm:text-[13px] text-slate-200/95 leading-relaxed break-words">
+                        {{CARD_WISH}}
+                      </p>
+                    </div>
+
+                    <!-- Bottom Collector Barcode & Serial -->
+                    <div class="pt-3 border-t border-white/15 flex items-end justify-between gap-3">
+                      <div class="space-y-1">
+                        <div class="barcode-bars" aria-hidden="true">
+                          <span style="width:2px"></span><span style="width:4px"></span><span style="width:1px"></span>
+                          <span style="width:3px"></span><span style="width:2px"></span><span style="width:5px"></span>
+                          <span style="width:1px"></span><span style="width:2px"></span><span style="width:4px"></span>
+                          <span style="width:2px"></span><span style="width:1px"></span><span style="width:3px"></span>
+                          <span style="width:4px"></span><span style="width:2px"></span><span style="width:1px"></span>
+                        </div>
+                        <div id="back-edition-display" class="text-[10px] font-mono tracking-[0.16em] text-slate-300/85">{{CARD_EDITION}}</div>
+                      </div>
+                      <div class="text-right">
+                        <div id="back-series-display" class="text-[10px] font-mono tracking-[0.14em] uppercase text-amber-200/85">{{CARD_SERIES}}</div>
+                        <div class="text-[9px] font-mono tracking-[0.18em] text-slate-400">2.5D LENTICULAR FOIL</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+            <button id="btn-auto-orbit" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-sky-500/20 text-sky-200 border border-sky-400/40 hover:bg-sky-500/30 transition">
+              <i data-lucide="orbit" class="w-3.5 h-3.5"></i>
+              <span id="label-auto-orbit">自动悬浮：开</span>
+            </button>
+            <button id="btn-flip-card" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-amber-500/15 text-amber-200 border border-amber-400/35 hover:bg-amber-500/25 transition">
+              <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+              <span id="label-flip-card">翻转看 2027 背面</span>
+            </button>
+            <button id="btn-reset-tilt" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-medium bg-white/5 text-slate-200 border border-white/10 hover:bg-white/10 transition">
+              <i data-lucide="compass" class="w-3.5 h-3.5"></i>
+              <span>回正视角</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Studio Controls Panel -->
+      <aside class="lg:col-span-5 glass-panel rounded-3xl p-5 sm:p-6 space-y-5">
+        <!-- 1. Image Upload + Restore Default -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <i data-lucide="image" class="w-3.5 h-3.5 text-sky-400"></i>
+              <span>卡片主图与实拍适配</span>
+            </h2>
+            <button id="btn-restore-image" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/5 text-sky-300 border border-sky-400/30 hover:bg-sky-500/15 transition">
+              <i data-lucide="undo-2" class="w-3 h-3"></i>
+              <span>恢复默认图</span>
+            </button>
+          </div>
+
+          <label id="upload-dropzone" for="file-upload" class="flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl border border-dashed border-slate-600 hover:border-sky-400/70 bg-slate-900/50 hover:bg-slate-800/60 cursor-pointer transition">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <div class="w-8 h-8 rounded-lg bg-sky-500/15 text-sky-300 flex items-center justify-center shrink-0">
+                <i data-lucide="upload" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-100 truncate">上传自拍 / 年度照片</div>
+                <div id="photo-status-sub" class="text-[11px] text-slate-400 truncate">当前：默认微缩星球封面</div>
+              </div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-white/10 text-slate-200 shrink-0">选择图片</span>
+            <input id="file-upload" type="file" accept="image/*" class="hidden" />
+          </label>
+
+          <!-- Photo Mood Filter Presets (for blending real selfies into the card aesthetic) -->
+          <div class="space-y-1.5">
+            <div class="text-[11px] text-slate-400">实拍风格化滤镜（上传自拍推荐开启）</div>
+            <div class="grid grid-cols-5 gap-1.5">
+              <button type="button" data-filter="none" class="filter-btn px-1.5 py-1.5 rounded-lg text-[11px] font-medium border border-sky-400/60 bg-sky-500/20 text-white transition">原图</button>
+              <button type="button" data-filter="cyber" class="filter-btn px-1.5 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 transition">霓虹夜色</button>
+              <button type="button" data-filter="film" class="filter-btn px-1.5 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 transition">复古胶片</button>
+              <button type="button" data-filter="moody" class="filter-btn px-1.5 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 transition">暖冬暗调</button>
+              <button type="button" data-filter="comic" class="filter-btn px-1.5 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-300 hover:bg-white/10 transition">潮玩波普</button>
+            </div>
+          </div>
+
+          <!-- Framing Sliders (Zoom & Vertical Position so faces never collide with bottom text) -->
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-400">画面缩放</span>
+                <span id="val-zoom" class="font-mono text-sky-300">106%</span>
+              </div>
+              <input id="slider-zoom" type="range" min="100" max="160" value="106" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-400">上下构图</span>
+                <span id="val-offset-y" class="font-mono text-sky-300">0%</span>
+              </div>
+              <input id="slider-offset-y" type="range" min="-25" max="25" value="0" />
+            </div>
+          </div>
+        </div>
+
+        <div class="h-px bg-white/10"></div>
+
+        <!-- 2. Copy Presets & Editing -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <i data-lucide="type" class="w-3.5 h-3.5 text-amber-300"></i>
+              <span>快捷文案模板与编辑</span>
+            </h2>
+            <span class="text-[10px] text-slate-400">点选即填，支持自由修改</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" data-copy="creator" class="copy-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-200 hover:bg-sky-500/20 hover:border-sky-400/50 transition">🎮 极客创作者</button>
+            <button type="button" data-copy="worker" class="copy-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-200 hover:bg-sky-500/20 hover:border-sky-400/50 transition">💼 职场打工人</button>
+            <button type="button" data-copy="student" class="copy-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-200 hover:bg-sky-500/20 hover:border-sky-400/50 transition">🎓 学生备考党</button>
+            <button type="button" data-copy="traveler" class="copy-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-200 hover:bg-sky-500/20 hover:border-sky-400/50 transition">✈️ 旅行生活家</button>
+            <button type="button" data-copy="fitness" class="copy-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-200 hover:bg-sky-500/20 hover:border-sky-400/50 transition">🏃 运动自律党</button>
+            <button type="button" data-copy="warm" class="copy-preset-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-200 hover:bg-sky-500/20 hover:border-sky-400/50 transition">✨ 暖心居家党</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="input-title" class="block text-[11px] text-slate-400 mb-1">主标题</label>
+              <input id="input-title" type="text" maxlength="24" value="{{CARD_TITLE}}" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-900/80 border border-white/10 text-white focus:outline-none focus:border-sky-400" />
+            </div>
+            <div>
+              <label for="input-rarity" class="block text-[11px] text-slate-400 mb-1">稀有度徽章</label>
+              <input id="input-rarity" type="text" maxlength="16" value="{{CARD_RARITY}}" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-900/80 border border-white/10 text-white focus:outline-none focus:border-sky-400" />
+            </div>
+          </div>
+          <div>
+            <label for="input-subtitle" class="block text-[11px] text-slate-400 mb-1">副标题 / 年度总结</label>
+            <input id="input-subtitle" type="text" maxlength="64" value="{{CARD_SUBTITLE}}" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-900/80 border border-white/10 text-white focus:outline-none focus:border-sky-400" />
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label for="input-series" class="block text-[11px] text-slate-400 mb-1">右下角系列标</label>
+              <input id="input-series" type="text" maxlength="26" value="{{CARD_SERIES}}" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-900/80 border border-white/10 text-white focus:outline-none focus:border-sky-400" />
+            </div>
+            <div>
+              <label for="input-edition" class="block text-[11px] text-slate-400 mb-1">左下角编号</label>
+              <input id="input-edition" type="text" maxlength="18" value="{{CARD_EDITION}}" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-900/80 border border-white/10 text-white focus:outline-none focus:border-sky-400" />
+            </div>
+          </div>
+          <div>
+            <label for="input-wish" class="block text-[11px] text-slate-400 mb-1">背面寄语</label>
+            <textarea id="input-wish" rows="2" maxlength="100" class="w-full px-3 py-2 rounded-xl text-xs bg-slate-900/80 border border-white/10 text-white focus:outline-none focus:border-sky-400 resize-none">{{CARD_WISH}}</textarea>
+          </div>
+        </div>
+
+        <div class="h-px bg-white/10"></div>
+
+        <!-- 3. Optical Parameters -->
+        <div class="space-y-3.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5 text-fuchsia-400"></i>
+              <span>光栅与 2.5D 参数</span>
+            </h2>
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer">
+              <input id="toggle-particles" type="checkbox" checked class="accent-sky-400 rounded" />
+              <span>3D 粒子</span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-4 gap-1.5">
+            <button type="button" data-holo="holo" class="holo-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-300 transition">彩虹全息</button>
+            <button type="button" data-holo="aurora" class="holo-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-300 transition">极光冰蓝</button>
+            <button type="button" data-holo="gold" class="holo-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-300 transition">鎏金暖光</button>
+            <button type="button" data-holo="subtle" class="holo-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-white/10 bg-white/5 text-slate-300 transition">纯净微光</button>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-300">2.5D 立体景深与倾角</span>
+                <span id="val-depth" class="font-mono text-sky-300">100%</span>
+              </div>
+              <input id="slider-depth" type="range" min="20" max="150" value="100" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-300">光栅细纹强度</span>
+                <span id="val-lenticular" class="font-mono text-sky-300">38%</span>
+              </div>
+              <input id="slider-lenticular" type="range" min="0" max="100" value="38" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[11px] mb-1">
+                <span class="text-slate-300">镭射反光强度</span>
+                <span id="val-holo" class="font-mono text-sky-300">72%</span>
+              </div>
+              <input id="slider-holo" type="range" min="0" max="100" value="72" />
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="toast" class="toast-banner fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-slate-900/95 border border-sky-400/40 text-xs font-medium text-sky-100 shadow-2xl opacity-0 pointer-events-none translate-y-2">
+    已更新卡片
+  </div>
+
+  <script>
+    (function () {
+      const artImg = document.getElementById('card-art-img');
+      const DEFAULT_CONFIG = {
+        imageSrc: artImg.getAttribute('src'),
+        title: document.getElementById('input-title').value,
+        subtitle: document.getElementById('input-subtitle').value,
+        series: document.getElementById('input-series').value,
+        edition: document.getElementById('input-edition').value,
+        rarity: document.getElementById('input-rarity').value,
+        wish: document.getElementById('input-wish').value,
+        emblem: document.getElementById('card-emblem-icon').textContent,
+        holoStyle: '{{HOLO_STYLE}}' || 'gold',
+        particleMode: '{{PARTICLE_MODE}}' || 'sparks',
+        photoFilter: 'none',
+        zoom: 106,
+        offsetY: 0,
+        depth: 100,
+        lenticular: 38,
+        holo: 72,
+        particlesEnabled: true
+      };
+
+      const COPY_PRESETS = {
+        creator: {
+          label: '极客创作者',
+          title: '通关破风者',
+          subtitle: '代码与灵感齐飞，2026 的每一个副本都顺利通关！',
+          rarity: 'UR 2027 限定',
+          emblem: '🏆',
+          wish: '熬过的夜和写过的每一行热爱都没辜负你，2027 继续大胆开局，全力冲线！'
+        },
+        worker: {
+          label: '职场打工人',
+          title: '准点下班王',
+          subtitle: '扛过无数 KPI 与早高峰，2026 依然稳稳接住所有挑战。',
+          rarity: 'SSR 资深玩家',
+          emblem: '💼',
+          wish: '2027 愿你工作顺心、升职加薪，少改需求多放假，每天都能准点下班！'
+        },
+        student: {
+          label: '学生备考党',
+          title: '上岸冲锋号',
+          subtitle: '图书馆的灯光与写满的笔记，都在替 2026 的你作证。',
+          rarity: 'SSR 满绩典藏',
+          emblem: '🎓',
+          wish: '所有挑灯夜战的积累都会在 2027 开花结果，祝你逢考必过、顺利上岸！'
+        },
+        traveler: {
+          label: '旅行生活家',
+          title: '山海收藏家',
+          subtitle: '去过心仪的城市、看过绝美日落，2026 把日子过成了诗。',
+          rarity: 'HOLO 环球闪卡',
+          emblem: '✈️',
+          wish: '2027 继续背上行囊，去吹没吹过的晚风，见想见的人，世界永远向你敞开！'
+        },
+        fitness: {
+          label: '运动自律党',
+          title: '多巴胺战士',
+          subtitle: '流过的每一滴汗都算数，2026 遇见了更轻盈强大的自己。',
+          rarity: 'UR 满血觉醒',
+          emblem: '🔥',
+          wish: '2027 保持热辣滚烫的节奏，配速越来越稳，状态永远在线！'
+        },
+        warm: {
+          label: '暖心居家党',
+          title: '岁岁常欢愉',
+          subtitle: '三餐四季、有人陪伴、平安顺遂，这就是 2026 最好的礼物。',
+          rarity: 'SP 暖冬限定',
+          emblem: '✨',
+          wish: '愿 2027 平安喜乐、万事胜意，被爱意和温柔紧紧包围，岁岁常欢愉！'
+        }
+      };
+
+      const AURA_MAP = {
+        holo: ['rgba(168, 85, 247, 0.34)', 'rgba(56, 189, 248, 0.26)'],
+        aurora: ['rgba(56, 189, 248, 0.36)', 'rgba(52, 211, 153, 0.24)'],
+        gold: ['rgba(251, 146, 60, 0.36)', 'rgba(244, 63, 94, 0.24)'],
+        subtle: ['rgba(226, 232, 240, 0.24)', 'rgba(148, 163, 184, 0.16)']
+      };
+
+      const FILTER_CSS_MAP = {
+        none: 'none',
+        cyber: 'contrast(1.18) saturate(1.32) brightness(0.9) hue-rotate(-10deg)',
+        film: 'contrast(1.1) saturate(0.92) sepia(0.26) brightness(0.96)',
+        moody: 'contrast(1.22) saturate(1.12) brightness(0.8)',
+        comic: 'contrast(1.38) saturate(1.52) brightness(1.02)'
+      };
+
+      const state = {
+        holoStyle: DEFAULT_CONFIG.holoStyle,
+        particleMode: DEFAULT_CONFIG.particleMode,
+        photoFilter: DEFAULT_CONFIG.photoFilter,
+        zoom: DEFAULT_CONFIG.zoom,
+        offsetY: DEFAULT_CONFIG.offsetY,
+        depthFactor: 1.0,
+        lenticular: 0.38,
+        holoIntensity: 0.72,
+        particlesEnabled: true,
+        autoOrbit: true,
+        isFlipped: false,
+        isPointerActive: false,
+        targetRx: 0, targetRy: 0,
+        currentRx: 0, currentRy: 0,
+        targetPx: 50, targetPy: 50,
+        currentPx: 50, currentPy: 50
+      };
+
+      const root = document.documentElement;
+      const stage = document.getElementById('card-stage');
+      const flipper = document.getElementById('card-flipper');
+      const holoEl = document.getElementById('card-holo');
+      const holoBackEl = document.getElementById('card-holo-back');
+      const photoGradeEl = document.getElementById('card-photo-grade');
+      const photoStatusSub = document.getElementById('photo-status-sub');
+      const angleReadout = document.getElementById('angle-readout');
+
+      const titleDisplay = document.getElementById('card-title-display');
+      const subtitleDisplay = document.getElementById('card-subtitle-display');
+      const seriesDisplay = document.getElementById('card-series-display');
+      const editionDisplay = document.getElementById('card-edition-display');
+      const rarityBadge = document.getElementById('card-rarity-badge');
+      const backTitleDisplay = document.getElementById('back-title-display');
+      const backWishDisplay = document.getElementById('back-wish-display');
+      const backSeriesDisplay = document.getElementById('back-series-display');
+      const backEditionDisplay = document.getElementById('back-edition-display');
+      const backRarityDisplay = document.getElementById('back-rarity-display');
+
+      const inputTitle = document.getElementById('input-title');
+      const inputSubtitle = document.getElementById('input-subtitle');
+      const inputSeries = document.getElementById('input-series');
+      const inputEdition = document.getElementById('input-edition');
+      const inputRarity = document.getElementById('input-rarity');
+      const inputWish = document.getElementById('input-wish');
+      const fileUpload = document.getElementById('file-upload');
+
+      const sliderZoom = document.getElementById('slider-zoom');
+      const sliderOffsetY = document.getElementById('slider-offset-y');
+      const valZoom = document.getElementById('val-zoom');
+      const valOffsetY = document.getElementById('val-offset-y');
+
+      const sliderDepth = document.getElementById('slider-depth');
+      const sliderLenticular = document.getElementById('slider-lenticular');
+      const sliderHolo = document.getElementById('slider-holo');
+      const valDepth = document.getElementById('val-depth');
+      const valLenticular = document.getElementById('val-lenticular');
+      const valHolo = document.getElementById('val-holo');
+      const toggleParticles = document.getElementById('toggle-particles');
+
+      const btnRestoreImage = document.getElementById('btn-restore-image');
+      const btnResetAll = document.getElementById('btn-reset-all');
+      const btnAutoOrbit = document.getElementById('btn-auto-orbit');
+      const labelAutoOrbit = document.getElementById('label-auto-orbit');
+      const btnFlipCard = document.getElementById('btn-flip-card');
+      const labelFlipCard = document.getElementById('label-flip-card');
+      const btnResetTilt = document.getElementById('btn-reset-tilt');
+      const btnExportPng = document.getElementById('btn-export-png');
+      const holoBtns = Array.from(document.querySelectorAll('.holo-btn'));
+      const filterBtns = Array.from(document.querySelectorAll('.filter-btn'));
+      const copyPresetBtns = Array.from(document.querySelectorAll('.copy-preset-btn'));
+      const emblemIcon = document.getElementById('card-emblem-icon');
+      const backEmblemIcon = document.getElementById('back-emblem-icon');
+      const toastEl = document.getElementById('toast');
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove('opacity-0', 'translate-y-2');
+        toastEl.classList.add('opacity-100', 'translate-y-0');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.add('opacity-0', 'translate-y-2');
+          toastEl.classList.remove('opacity-100', 'translate-y-0');
+        }, 2200);
+      }
+
+      function syncTextUI() {
+        titleDisplay.textContent = inputTitle.value.trim() || '2.5D Card';
+        subtitleDisplay.textContent = inputSubtitle.value.trim();
+        seriesDisplay.textContent = inputSeries.value.trim();
+        editionDisplay.textContent = inputEdition.value.trim();
+        rarityBadge.textContent = inputRarity.value.trim();
+        backTitleDisplay.textContent = titleDisplay.textContent;
+        backWishDisplay.textContent = inputWish.value.trim();
+        backSeriesDisplay.textContent = seriesDisplay.textContent;
+        backEditionDisplay.textContent = editionDisplay.textContent;
+        backRarityDisplay.textContent = rarityBadge.textContent;
+      }
+
+      function applyCopyPreset(key) {
+        const cp = COPY_PRESETS[key];
+        if (!cp) return;
+        inputTitle.value = cp.title;
+        inputSubtitle.value = cp.subtitle;
+        inputRarity.value = cp.rarity;
+        inputWish.value = cp.wish;
+        emblemIcon.textContent = cp.emblem;
+        backEmblemIcon.textContent = cp.emblem;
+        syncTextUI();
+        copyPresetBtns.forEach((btn) => {
+          const active = btn.dataset.copy === key;
+          btn.classList.toggle('border-sky-400/60', active);
+          btn.classList.toggle('bg-sky-500/20', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('border-white/10', !active);
+          btn.classList.toggle('bg-white/5', !active);
+          btn.classList.toggle('text-slate-200', !active);
+        });
+        showToast('已套用「' + cp.label + '」文案，可继续自由修改');
+      }
+
+      function setHoloStyle(styleKey) {
+        state.holoStyle = styleKey;
+        const aura = AURA_MAP[styleKey] || AURA_MAP.gold;
+        root.style.setProperty('--aura-color-a', aura[0]);
+        root.style.setProperty('--aura-color-b', aura[1]);
+        ['style-holo', 'style-aurora', 'style-gold', 'style-subtle'].forEach((cls) => {
+          holoEl.classList.remove(cls);
+          holoBackEl.classList.remove(cls);
+        });
+        holoEl.classList.add('style-' + styleKey);
+        holoBackEl.classList.add('style-' + styleKey);
+        holoBtns.forEach((btn) => {
+          const active = btn.dataset.holo === styleKey;
+          btn.classList.toggle('border-sky-400/60', active);
+          btn.classList.toggle('bg-sky-500/20', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('border-white/10', !active);
+          btn.classList.toggle('bg-white/5', !active);
+          btn.classList.toggle('text-slate-300', !active);
+        });
+      }
+
+      function setPhotoFilter(filterKey) {
+        state.photoFilter = filterKey;
+        ['filter-none', 'filter-cyber', 'filter-film', 'filter-moody', 'filter-comic'].forEach((c) => artImg.classList.remove(c));
+        artImg.classList.add('filter-' + filterKey);
+        ['grade-cyber', 'grade-film', 'grade-moody', 'grade-comic'].forEach((c) => photoGradeEl.classList.remove(c));
+        if (filterKey !== 'none') {
+          photoGradeEl.classList.add('grade-' + filterKey);
+        }
+        filterBtns.forEach((btn) => {
+          const active = btn.dataset.filter === filterKey;
+          btn.classList.toggle('border-sky-400/60', active);
+          btn.classList.toggle('bg-sky-500/20', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('border-white/10', !active);
+          btn.classList.toggle('bg-white/5', !active);
+          btn.classList.toggle('text-slate-300', !active);
+        });
+      }
+
+      function syncFraming() {
+        root.style.setProperty('--photo-zoom', (state.zoom / 100).toFixed(2));
+        root.style.setProperty('--photo-offset-y', state.offsetY + '%');
+        valZoom.textContent = state.zoom + '%';
+        valOffsetY.textContent = (state.offsetY > 0 ? '+' : '') + state.offsetY + '%';
+      }
+
+      function restoreDefaultImage() {
+        artImg.src = DEFAULT_CONFIG.imageSrc;
+        state.zoom = DEFAULT_CONFIG.zoom;
+        state.offsetY = DEFAULT_CONFIG.offsetY;
+        sliderZoom.value = state.zoom;
+        sliderOffsetY.value = state.offsetY;
+        syncFraming();
+        setPhotoFilter('none');
+        photoStatusSub.textContent = '当前：默认微缩星球封面';
+        showToast('已恢复默认封面与构图');
+      }
+
+      function resetAllSettings() {
+        restoreDefaultImage();
+        inputTitle.value = DEFAULT_CONFIG.title;
+        inputSubtitle.value = DEFAULT_CONFIG.subtitle;
+        inputSeries.value = DEFAULT_CONFIG.series;
+        inputEdition.value = DEFAULT_CONFIG.edition;
+        inputRarity.value = DEFAULT_CONFIG.rarity;
+        inputWish.value = DEFAULT_CONFIG.wish;
+        syncTextUI();
+
+        emblemIcon.textContent = DEFAULT_CONFIG.emblem;
+        backEmblemIcon.textContent = DEFAULT_CONFIG.emblem;
+        copyPresetBtns.forEach((btn) => {
+          btn.classList.remove('border-sky-400/60', 'bg-sky-500/20', 'text-white');
+          btn.classList.add('border-white/10', 'bg-white/5', 'text-slate-200');
+        });
+        setHoloStyle(DEFAULT_CONFIG.holoStyle);
+        sliderDepth.value = DEFAULT_CONFIG.depth;
+        sliderLenticular.value = DEFAULT_CONFIG.lenticular;
+        sliderHolo.value = DEFAULT_CONFIG.holo;
+        state.depthFactor = DEFAULT_CONFIG.depth / 100;
+        state.lenticular = DEFAULT_CONFIG.lenticular / 100;
+        state.holoIntensity = DEFAULT_CONFIG.holo / 100;
+        valDepth.textContent = DEFAULT_CONFIG.depth + '%';
+        valLenticular.textContent = DEFAULT_CONFIG.lenticular + '%';
+        valHolo.textContent = DEFAULT_CONFIG.holo + '%';
+        root.style.setProperty('--depth-scale', state.depthFactor.toFixed(2));
+        root.style.setProperty('--lenticular-opacity', state.lenticular.toFixed(2));
+        root.style.setProperty('--holo-opacity', state.holoIntensity.toFixed(2));
+        root.style.setProperty('--glare-opacity', (state.holoIntensity * 0.65).toFixed(2));
+
+        toggleParticles.checked = true;
+        state.particlesEnabled = true;
+        showToast('已重置全部封面、文案与光学参数');
+      }
+
+      function updatePointerTarget(clientX, clientY) {
+        const rect = stage.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        const nx = Math.max(-1, Math.min(1, ((clientX - rect.left) / rect.width) * 2 - 1));
+        const ny = Math.max(-1, Math.min(1, ((clientY - rect.top) / rect.height) * 2 - 1));
+        const maxTilt = 18 * state.depthFactor;
+        state.targetRy = nx * maxTilt;
+        state.targetRx = -ny * maxTilt;
+        state.targetPx = (nx + 1) * 50;
+        state.targetPy = (ny + 1) * 50;
+      }
+
+      stage.addEventListener('pointerenter', () => { state.isPointerActive = true; });
+      stage.addEventListener('pointermove', (e) => { state.isPointerActive = true; updatePointerTarget(e.clientX, e.clientY); });
+      stage.addEventListener('pointerdown', (e) => {
+        state.isPointerActive = true;
+        updatePointerTarget(e.clientX, e.clientY);
+        const rect = pCanvas.getBoundingClientRect();
+        if (rect.width && rect.height) {
+          spawnSparkleBurst(e.clientX - rect.left, e.clientY - rect.top);
+        }
+      });
+      stage.addEventListener('pointerleave', () => {
+        state.isPointerActive = false;
+        if (!state.autoOrbit) { state.targetRx = 0; state.targetRy = 0; state.targetPx = 50; state.targetPy = 50; }
+      });
+
+      [inputTitle, inputSubtitle, inputSeries, inputEdition, inputRarity, inputWish].forEach((el) => {
+        el.addEventListener('input', syncTextUI);
+      });
+
+      fileUpload.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || !file.type.startsWith('image/')) return;
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          artImg.src = ev.target.result;
+          photoStatusSub.textContent = '当前：已上传 ' + file.name;
+          if (state.photoFilter === 'none') {
+            setPhotoFilter('moody');
+          }
+          showToast('已载入照片并自动应用「暖冬暗调」滤镜，可随时点恢复默认图');
+        };
+        reader.readAsDataURL(file);
+        e.target.value = '';
+      });
+
+      btnRestoreImage.addEventListener('click', restoreDefaultImage);
+      btnResetAll.addEventListener('click', resetAllSettings);
+
+      filterBtns.forEach((btn) => btn.addEventListener('click', () => setPhotoFilter(btn.dataset.filter)));
+      copyPresetBtns.forEach((btn) => btn.addEventListener('click', () => applyCopyPreset(btn.dataset.copy)));
+      holoBtns.forEach((btn) => btn.addEventListener('click', () => setHoloStyle(btn.dataset.holo)));
+
+      sliderZoom.addEventListener('input', () => { state.zoom = Number(sliderZoom.value); syncFraming(); });
+      sliderOffsetY.addEventListener('input', () => { state.offsetY = Number(sliderOffsetY.value); syncFraming(); });
+
+      sliderDepth.addEventListener('input', () => {
+        const v = Number(sliderDepth.value);
+        state.depthFactor = v / 100;
+        valDepth.textContent = v + '%';
+        root.style.setProperty('--depth-scale', state.depthFactor.toFixed(2));
+      });
+      sliderLenticular.addEventListener('input', () => {
+        const v = Number(sliderLenticular.value);
+        state.lenticular = v / 100;
+        valLenticular.textContent = v + '%';
+        root.style.setProperty('--lenticular-opacity', state.lenticular.toFixed(2));
+      });
+      sliderHolo.addEventListener('input', () => {
+        const v = Number(sliderHolo.value);
+        state.holoIntensity = v / 100;
+        valHolo.textContent = v + '%';
+        root.style.setProperty('--holo-opacity', state.holoIntensity.toFixed(2));
+        root.style.setProperty('--glare-opacity', (state.holoIntensity * 0.65).toFixed(2));
+      });
+      toggleParticles.addEventListener('change', () => { state.particlesEnabled = toggleParticles.checked; });
+
+      btnAutoOrbit.addEventListener('click', () => {
+        state.autoOrbit = !state.autoOrbit;
+        labelAutoOrbit.textContent = state.autoOrbit ? '自动悬浮：开' : '自动悬浮：关';
+        btnAutoOrbit.classList.toggle('bg-sky-500/20', state.autoOrbit);
+        btnAutoOrbit.classList.toggle('border-sky-400/40', state.autoOrbit);
+        btnAutoOrbit.classList.toggle('text-sky-200', state.autoOrbit);
+      });
+
+      btnFlipCard.addEventListener('click', () => {
+        state.isFlipped = !state.isFlipped;
+        flipper.classList.toggle('is-flipped', state.isFlipped);
+        labelFlipCard.textContent = state.isFlipped ? '翻回正面' : '翻转看 2027 背面';
+      });
+
+      btnResetTilt.addEventListener('click', () => {
+        state.autoOrbit = false;
+        labelAutoOrbit.textContent = '自动悬浮：关';
+        state.targetRx = 0; state.targetRy = 0; state.targetPx = 50; state.targetPy = 50;
+        if (state.isFlipped) {
+          state.isFlipped = false;
+          flipper.classList.remove('is-flipped');
+          labelFlipCard.textContent = '翻转看 2027 背面';
+        }
+      });
+
+      btnExportPng.addEventListener('click', () => {
+        const w = 900, h = 1200, r = 48;
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.beginPath();
+        ctx.moveTo(r, 0); ctx.arcTo(w, 0, w, h, r); ctx.arcTo(w, h, 0, h, r);
+        ctx.arcTo(0, h, 0, 0, r); ctx.arcTo(0, 0, w, 0, r); ctx.closePath(); ctx.clip();
+
+        if (artImg.naturalWidth && artImg.naturalHeight) {
+          ctx.save();
+          ctx.filter = FILTER_CSS_MAP[state.photoFilter] || 'none';
+          const scale = state.zoom / 100;
+          const imgRatio = artImg.naturalWidth / artImg.naturalHeight;
+          const cardRatio = w / h;
+          let dw = w, dh = h;
+          if (imgRatio > cardRatio) { dw = h * imgRatio; }
+          else { dh = w / imgRatio; }
+          dw *= scale; dh *= scale;
+          const dx = (w - dw) / 2;
+          const dy = (h - dh) / 2 + (state.offsetY / 100) * h;
+          ctx.drawImage(artImg, dx, dy, dw, dh);
+          ctx.restore();
+        } else {
+          ctx.fillStyle = '#0b1020'; ctx.fillRect(0, 0, w, h);
+        }
+
+        const vig = ctx.createLinearGradient(0, 0, 0, h);
+        vig.addColorStop(0, 'rgba(6, 10, 22, 0.24)');
+        vig.addColorStop(0.35, 'rgba(6, 10, 22, 0)');
+        vig.addColorStop(0.62, 'rgba(6, 10, 22, 0.22)');
+        vig.addColorStop(1, 'rgba(5, 8, 18, 0.9)');
+        ctx.fillStyle = vig; ctx.fillRect(0, 0, w, h);
+
+        if (state.lenticular > 0.02) {
+          ctx.save(); ctx.globalAlpha = state.lenticular * 0.45;
+          for (let y = 0; y < h; y += 6) {
+            ctx.fillStyle = 'rgba(255,255,255,0.28)'; ctx.fillRect(0, y, w, 2);
+            ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(0, y + 2, w, 2);
+          }
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = 'rgba(0,0,0,0.75)'; ctx.shadowBlur = 24;
+        ctx.font = '700 72px "Silkscreen", "DotGothic16", "Noto Sans SC", monospace';
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+        ctx.fillText(titleDisplay.textContent, 58, h - 184, w - 104);
+        ctx.fillStyle = '#312e81';
+        ctx.fillText(titleDisplay.textContent, 55, h - 187, w - 104);
+        const tg = ctx.createLinearGradient(0, h - 250, 0, h - 180);
+        tg.addColorStop(0, '#ffffff');
+        tg.addColorStop(0.55, '#fef3c7');
+        tg.addColorStop(1, '#f59e0b');
+        ctx.fillStyle = tg;
+        ctx.fillText(titleDisplay.textContent, 52, h - 190, w - 104);
+        ctx.shadowColor = 'rgba(0,0,0,0.85)'; ctx.shadowBlur = 12; ctx.fillStyle = 'rgba(241, 245, 249, 0.92)';
+        ctx.font = '500 29px Inter, "Noto Sans SC", sans-serif';
+        ctx.fillText(subtitleDisplay.textContent, 52, h - 130, w - 104);
+        ctx.shadowBlur = 0; ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(52, h - 92); ctx.lineTo(w - 52, h - 92); ctx.stroke();
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.85)'; ctx.font = '600 22px Inter, monospace';
+        ctx.fillText(editionDisplay.textContent, 52, h - 52);
+        ctx.textAlign = 'right'; ctx.fillText(seriesDisplay.textContent, w - 52, h - 52);
+        ctx.restore();
+
+        const link = document.createElement('a');
+        link.download = 'collectible-25d-card-2027.png';
+        link.href = c.toDataURL('image/png');
+        link.click();
+        showToast('高清 PNG 海报已导出（含当前滤镜与构图）');
+      });
+
+      const bgCanvas = document.getElementById('starfield-bg');
+      const bgCtx = bgCanvas.getContext('2d');
+      let bgStars = [];
+      function resizeBg() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        bgCanvas.width = window.innerWidth * dpr; bgCanvas.height = window.innerHeight * dpr;
+        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        bgStars = Array.from({ length: 70 }, () => ({
+          x: Math.random() * window.innerWidth, y: Math.random() * window.innerHeight,
+          r: Math.random() * 1.4 + 0.4, a: Math.random() * 0.6 + 0.2, phase: Math.random() * Math.PI * 2
+        }));
+      }
+
+      const pCanvas = document.getElementById('card-particles');
+      const pCtx = pCanvas.getContext('2d');
+      let cardParticles = [];
+      let burstSparkles = [];
+
+      function spawnSparkleBurst(cx, cy) {
+        if (!state.particlesEnabled || state.isFlipped) return;
+        for (let i = 0; i < 12; i++) {
+          const ang = (Math.PI * 2 * i) / 12 + (Math.random() - 0.5) * 0.4;
+          const spd = 1.1 + Math.random() * 2.2;
+          burstSparkles.push({
+            x: cx, y: cy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            size: 1.6 + Math.random() * 2.2,
+            life: 1.0
+          });
+        }
+      }
+      function initCardParticles() {
+        const rect = pCanvas.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = rect.width || 340, h = rect.height || 453;
+        pCanvas.width = w * dpr; pCanvas.height = h * dpr;
+        pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        cardParticles = Array.from({ length: 26 }, () => ({
+          x: Math.random() * w, y: Math.random() * h, size: Math.random() * 2.5 + 1.1,
+          vy: state.particleMode === 'snow' ? Math.random() * 0.45 + 0.2 : -(Math.random() * 0.55 + 0.25),
+          vx: (Math.random() - 0.5) * 0.3, alpha: Math.random() * 0.55 + 0.25, phase: Math.random() * Math.PI * 2
+        }));
+      }
+
+      const startTime = performance.now();
+      function animate(now) {
+        const t = (now - startTime) * 0.001;
+        if (state.autoOrbit && !state.isPointerActive) {
+          const amp = 10.5 * state.depthFactor;
+          state.targetRy = Math.sin(t * 0.85) * amp;
+          state.targetRx = Math.cos(t * 0.62) * (amp * 0.65);
+          state.targetPx = 50 + Math.sin(t * 0.85) * 32;
+          state.targetPy = 50 - Math.cos(t * 0.62) * 28;
+        }
+        const ease = 0.1;
+        state.currentRx += (state.targetRx - state.currentRx) * ease;
+        state.currentRy += (state.targetRy - state.currentRy) * ease;
+        state.currentPx += (state.targetPx - state.currentPx) * ease;
+        state.currentPy += (state.targetPy - state.currentPy) * ease;
+
+        root.style.setProperty('--card-rx', state.currentRx.toFixed(2) + 'deg');
+        root.style.setProperty('--card-ry', state.currentRy.toFixed(2) + 'deg');
+        root.style.setProperty('--pointer-x', state.currentPx.toFixed(1) + '%');
+        root.style.setProperty('--pointer-y', state.currentPy.toFixed(1) + '%');
+        root.style.setProperty('--bg-x', (20 + state.currentPx * 0.6).toFixed(1) + '%');
+        root.style.setProperty('--bg-y', (20 + state.currentPy * 0.6).toFixed(1) + '%');
+        root.style.setProperty('--parallax-x', (state.currentRy * 0.72).toFixed(2) + 'px');
+        root.style.setProperty('--parallax-y', (-state.currentRx * 0.72).toFixed(2) + 'px');
+        angleReadout.textContent = 'X ' + state.currentRx.toFixed(1) + '° · Y ' + state.currentRy.toFixed(1) + '°';
+
+        bgCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        for (let i = 0; i < bgStars.length; i++) {
+          const s = bgStars[i];
+          const alpha = s.a * (0.6 + 0.4 * Math.sin(t * 2 + s.phase));
+          bgCtx.fillStyle = 'rgba(226, 232, 240,' + alpha.toFixed(3) + ')';
+          bgCtx.beginPath(); bgCtx.arc(s.x, s.y, s.r, 0, Math.PI * 2); bgCtx.fill();
+        }
+
+        const pw = pCanvas.clientWidth || 340, ph = pCanvas.clientHeight || 453;
+        pCtx.clearRect(0, 0, pw, ph);
+        if (state.particlesEnabled && !state.isFlipped) {
+          const shiftX = state.currentRy * 0.45 * state.depthFactor;
+          const shiftY = -state.currentRx * 0.45 * state.depthFactor;
+          for (let i = 0; i < cardParticles.length; i++) {
+            const p = cardParticles[i];
+            p.x += p.vx + Math.sin(t + p.phase) * 0.12; p.y += p.vy;
+            if (p.y > ph + 6) p.y = -6; if (p.y < -6) p.y = ph + 6;
+            if (p.x > pw + 6) p.x = -6; if (p.x < -6) p.x = pw + 6;
+            pCtx.fillStyle = state.particleMode === 'snow'
+              ? 'rgba(240, 249, 255,' + p.alpha.toFixed(2) + ')'
+              : 'rgba(253, 224, 71,' + p.alpha.toFixed(2) + ')';
+            pCtx.beginPath(); pCtx.arc(p.x + shiftX, p.y + shiftY, p.size, 0, Math.PI * 2); pCtx.fill();
+          }
+          for (let i = burstSparkles.length - 1; i >= 0; i--) {
+            const b = burstSparkles[i];
+            b.x += b.vx; b.y += b.vy; b.vx *= 0.94; b.vy *= 0.94; b.life -= 0.032;
+            if (b.life <= 0) { burstSparkles.splice(i, 1); continue; }
+            pCtx.save();
+            pCtx.translate(b.x, b.y);
+            pCtx.fillStyle = state.particleMode === 'snow'
+              ? 'rgba(224, 242, 254,' + (b.life * 0.9).toFixed(2) + ')'
+              : 'rgba(254, 240, 138,' + (b.life * 0.9).toFixed(2) + ')';
+            const r = b.size * b.life;
+            pCtx.beginPath();
+            pCtx.moveTo(0, -r * 1.8); pCtx.lineTo(r * 0.45, -r * 0.45);
+            pCtx.lineTo(r * 1.8, 0); pCtx.lineTo(r * 0.45, r * 0.45);
+            pCtx.lineTo(0, r * 1.8); pCtx.lineTo(-r * 0.45, r * 0.45);
+            pCtx.lineTo(-r * 1.8, 0); pCtx.lineTo(-r * 0.45, -r * 0.45);
+            pCtx.closePath(); pCtx.fill();
+            pCtx.restore();
+          }
+        }
+        requestAnimationFrame(animate);
+      }
+
+      window.addEventListener('resize', () => { resizeBg(); initCardParticles(); });
+      if (window.lucide) window.lucide.createIcons();
+      setHoloStyle(state.holoStyle);
+      setPhotoFilter(state.photoFilter);
+      syncFraming();
+      resizeBg();
+      initCardParticles();
+      requestAnimationFrame(animate);
+    })();
+  </script>
+</body>
+</html>
